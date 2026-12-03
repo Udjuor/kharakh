@@ -7,17 +7,19 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 	"unicode/utf16"
+	"unsafe"
 )
+
+var pMoveFileExW = kernel32.NewProc("MoveFileExW")
 
 const (
 	appName    = "Харах"
-	appVersion = "1.0.2"
+	appVersion = "1.0.3"
 	uninstKey  = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Kharakh`
 	taskFail   = `\Kharakh\FailedLogon`
 	taskUnlock = `\Kharakh\Unlock`
@@ -268,11 +270,8 @@ func doUninstall() {
 	regDelete(uninstKey)
 	os.RemoveAll(dataDir())
 
-	msgBox(0, "Программа «Харах» удалена.", appName, MB_OK|MB_ICONINFO)
-	// сама программа удаляется через пару секунд после закрытия этого окна
-	cmd := exec.Command(sys32("cmd.exe"))
-	cmd.Dir = os.TempDir()
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000,
-		CmdLine: `"` + sys32("cmd.exe") + `" /c ping -n 3 127.0.0.1 >nul & rmdir /s /q "` + installDir() + `"`}
-	cmd.Start()
+	// файлы программы удаляются средствами Windows при следующей перезагрузке
+	pMoveFileExW.Call(uintptr(unsafe.Pointer(u16(installedExe()))), 0, 4)
+	pMoveFileExW.Call(uintptr(unsafe.Pointer(u16(installDir()))), 0, 4)
+	msgBox(0, "Программа «Харах» удалена.\n\nПапка программы исчезнет после перезагрузки компьютера.", appName, MB_OK|MB_ICONINFO)
 }

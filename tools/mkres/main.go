@@ -11,7 +11,11 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"regexp"
 	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf16"
 )
 
 const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -240,8 +244,86 @@ func buildSyso(items []res) []byte {
 	return f.Bytes()
 }
 
+// ---------- VERSIONINFO (свойства файла: название, версия, описание) ----------
+
+func w16(s string) []byte {
+	u := utf16.Encode([]rune(s))
+	b := make([]byte, len(u)*2+2)
+	for i, c := range u {
+		binary.LittleEndian.PutUint16(b[i*2:], c)
+	}
+	return b
+}
+
+func pad4(b []byte) []byte {
+	for len(b)%4 != 0 {
+		b = append(b, 0)
+	}
+	return b
+}
+
+func vnode(key string, value []byte, valueLen uint16, text bool, children ...[]byte) []byte {
+	b := make([]byte, 6)
+	b = append(b, w16(key)...)
+	b = pad4(b)
+	b = append(b, value...)
+	for _, c := range children {
+		b = pad4(b)
+		b = append(b, c...)
+	}
+	binary.LittleEndian.PutUint16(b[0:], uint16(len(b)))
+	binary.LittleEndian.PutUint16(b[2:], valueLen)
+	if text {
+		binary.LittleEndian.PutUint16(b[4:], 1)
+	}
+	return b
+}
+
+func versionInfo(ver string) []byte {
+	p := strings.Split(ver, ".")
+	n := [4]uint32{}
+	for i := 0; i < len(p) && i < 4; i++ {
+		v, _ := strconv.Atoi(p[i])
+		n[i] = uint32(v)
+	}
+	ms, ls := n[0]<<16|n[1], n[2]<<16|n[3]
+	fixed := new(bytes.Buffer)
+	for _, v := range []uint32{0xFEEF04BD, 0x00010000, ms, ls, ms, ls, 0x3F, 0, 0x40004, 1, 0, 0, 0} {
+		binary.Write(fixed, binary.LittleEndian, v)
+	}
+	str := func(k, v string) []byte {
+		val := w16(v)
+		return vnode(k, val, uint16(len(val)/2), true)
+	}
+	full := ver + ".0"
+	table := vnode("041904B0", nil, 0, true,
+		str("CompanyName", "Kharakh"),
+		str("FileDescription", "Харах — фото при попытке входа в компьютер"),
+		str("FileVersion", full),
+		str("InternalName", "Kharakh"),
+		str("LegalCopyright", "© 2026 Kharakh. Открытый исходный код: github.com/Udjuor/kharakh"),
+		str("OriginalFilename", "Kharakh.exe"),
+		str("ProductName", "Харах"),
+		str("ProductVersion", full),
+	)
+	sfi := vnode("StringFileInfo", nil, 0, true, table)
+	tr := []byte{0x19, 0x04, 0xB0, 0x04}
+	vfi := vnode("VarFileInfo", nil, 0, true, vnode("Translation", tr, 4, false))
+	return vnode("VS_VERSION_INFO", fixed.Bytes(), 52, false, sfi, vfi)
+}
+
+func appVersion() string {
+	b, _ := os.ReadFile("install.go")
+	m := regexp.MustCompile(`appVersion\s*=\s*"([^"]+)"`).FindSubmatch(b)
+	if m == nil {
+		return "1.0.0"
+	}
+	return string(m[1])
+}
+
 func main() {
 	var items []res
+	items = append(items, res{16, 1, versionInfo(appVersion())})
 	var grp bytes.Buffer
 	sizes := []int{256, 48, 32, 16}
 	binary.Write(&grp, binary.LittleEndian, []uint16{0, 1, uint16(len(sizes))})
