@@ -271,23 +271,31 @@ func dsTakePhotos(name string, o ShotOptions) ([]*image.RGBA, error) {
 		return img
 	}
 
-	// ждём первый нормальный кадр (у GoPro первые кадры тёмные)
+	// Ждём живое видео. Пока GoPro не начала трансляцию, GoPro Webcam отдаёт
+	// неподвижную заставку: кадры идентичны. Живое видео всегда чуть меняется.
 	start := time.Now()
-	var first *image.RGBA
-	for time.Since(start) < 12*time.Second {
-		time.Sleep(150 * time.Millisecond)
+	var prev, last *image.RGBA
+	live := false
+	for time.Since(start) < 25*time.Second {
+		time.Sleep(200 * time.Millisecond)
 		img := grabFrame()
 		if img == nil {
 			continue
 		}
-		first = img
-		if time.Since(start) > 1500*time.Millisecond && brightness(img) > 6 {
+		last = img
+		if prev != nil && frameDiff(prev, img) > 0.4 && brightness(img) > 6 && time.Since(start) > time.Second {
+			live = true
 			break
 		}
+		prev = img
 	}
-	if first == nil {
+	if last == nil {
 		return nil, fmt.Errorf("камера «%s» не отдаёт кадры. Проверьте, что GoPro включена и GoPro Webcam запущен", name)
 	}
+	if !live {
+		return nil, fmt.Errorf("«%s» показывает только заставку — GoPro не начала трансляцию.\n\nПроверьте: GoPro включена, подключена по USB, в приложении GoPro Webcam статус «Подключено», на экране камеры — «Webcam»", name)
+	}
+	first := last
 
 	var shots []*image.RGBA
 	for i := 0; i < o.Shots; i++ {
@@ -302,4 +310,23 @@ func dsTakePhotos(name string, o ShotOptions) ([]*image.RGBA, error) {
 		shots = append(shots, first)
 	}
 	return shots, nil
+}
+
+// frameDiff — средняя разница яркости между двумя кадрами (0 = кадры одинаковые).
+func frameDiff(a, b *image.RGBA) float64 {
+	if len(a.Pix) != len(b.Pix) {
+		return 255
+	}
+	var sum, n float64
+	for i := 0; i < len(a.Pix); i += 4 * 61 {
+		for k := 0; k < 3; k++ {
+			d := float64(a.Pix[i+k]) - float64(b.Pix[i+k])
+			if d < 0 {
+				d = -d
+			}
+			sum += d
+		}
+		n += 3
+	}
+	return sum / n
 }

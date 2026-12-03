@@ -137,7 +137,7 @@ func shootAndSave(cfg Config, now time.Time, kind string) (files []string, cam s
 		select {
 		case r := <-ch:
 			shots, cam, err = r.shots, r.cam, r.err
-		case <-time.After(25 * time.Second):
+		case <-time.After(45 * time.Second):
 			return nil, cam, fmt.Errorf("камера не отвечает. Проверьте, что GoPro включена и приложение GoPro Webcam запущено")
 		}
 		if err == nil || err == ErrNoCamera || err == ErrCameraDenied {

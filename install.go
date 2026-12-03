@@ -17,7 +17,7 @@ import (
 
 const (
 	appName    = "Харах"
-	appVersion = "1.0.1"
+	appVersion = "1.0.2"
 	uninstKey  = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Kharakh`
 	taskFail   = `\Kharakh\FailedLogon`
 	taskUnlock = `\Kharakh\Unlock`
