@@ -272,28 +272,36 @@ func dsTakePhotos(name string, o ShotOptions) ([]*image.RGBA, error) {
 	}
 
 	// Ждём живое видео. Пока GoPro не начала трансляцию, GoPro Webcam отдаёт
-	// неподвижную заставку: кадры идентичны. Живое видео всегда чуть меняется.
+	// неподвижную заставку, а декодер в первые секунды — сплошной зелёный кадр.
+	// Живое видео: в кадре есть детали (не ровная заливка) и кадры чуть меняются
+	// — и так несколько раз подряд.
 	start := time.Now()
 	var prev, last *image.RGBA
-	live := false
-	for time.Since(start) < 25*time.Second {
+	streak := 0
+	for time.Since(start) < 30*time.Second {
 		time.Sleep(200 * time.Millisecond)
 		img := grabFrame()
 		if img == nil {
 			continue
 		}
-		last = img
-		if prev != nil && frameDiff(prev, img) > 0.4 && brightness(img) > 6 && time.Since(start) > time.Second {
-			live = true
+		if prev != nil {
+			d := frameDiff(prev, img)
+			if d > 0.15 && d < 60 && looksReal(img) {
+				streak++
+			} else {
+				streak = 0
+			}
+		}
+		prev, last = img, img
+		if streak >= 5 {
 			break
 		}
-		prev = img
 	}
 	if last == nil {
 		return nil, fmt.Errorf("камера «%s» не отдаёт кадры. Проверьте, что GoPro включена и GoPro Webcam запущен", name)
 	}
-	if !live {
-		return nil, fmt.Errorf("«%s» показывает только заставку — GoPro не начала трансляцию.\n\nПроверьте: GoPro включена, подключена по USB, в приложении GoPro Webcam статус «Подключено», на экране камеры — «Webcam»", name)
+	if streak < 5 {
+		return nil, fmt.Errorf("«%s» не передаёт видео (только заставка или пустой кадр).\n\nПроверьте: GoPro включена, подключена по USB, в приложении GoPro Webcam статус «Подключено», на экране камеры — «Webcam»", name)
 	}
 	first := last
 
@@ -329,4 +337,33 @@ func frameDiff(a, b *image.RGBA) float64 {
 		n += 3
 	}
 	return sum / n
+}
+
+// looksReal — в кадре есть изображение, а не ровная заливка одним цветом
+// (пустой кадр декодера — сплошной зелёный).
+func looksReal(img *image.RGBA) bool {
+	var sum, sum2, n float64
+	var gDom int
+	for i := 0; i < len(img.Pix); i += 4 * 53 {
+		r, g, b := float64(img.Pix[i]), float64(img.Pix[i+1]), float64(img.Pix[i+2])
+		y := 0.299*r + 0.587*g + 0.114*b
+		sum += y
+		sum2 += y * y
+		n++
+		if g > r+40 && g > b+40 {
+			gDom++
+		}
+	}
+	if n == 0 {
+		return false
+	}
+	mean := sum / n
+	std := sum2/n - mean*mean
+	if std < 0 {
+		std = 0
+	}
+	if float64(gDom)/n > 0.9 { // почти весь кадр ярко-зелёный
+		return false
+	}
+	return mean > 6 && std > 12*12
 }

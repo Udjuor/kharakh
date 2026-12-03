@@ -19,7 +19,7 @@ var pMoveFileExW = kernel32.NewProc("MoveFileExW")
 
 const (
 	appName    = "Харах"
-	appVersion = "1.0.3"
+	appVersion = "1.0.4"
 	uninstKey  = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Kharakh`
 	taskFail   = `\Kharakh\FailedLogon`
 	taskUnlock = `\Kharakh\Unlock`
