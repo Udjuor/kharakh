@@ -17,7 +17,7 @@ import (
 
 const (
 	appName    = "Харах"
-	appVersion = "1.0.0"
+	appVersion = "1.0.1"
 	uninstKey  = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Kharakh`
 	taskFail   = `\Kharakh\FailedLogon`
 	taskUnlock = `\Kharakh\Unlock`
@@ -85,7 +85,7 @@ func doInstall(o InstallOptions) error {
 	}
 	// сразу ищем GoPro
 	var cams []Camera
-	withCOM(COINIT_MULTITHREADED, func() { cams, _ = ListCameras() })
+	withCOM(COINIT_APARTMENTTHREADED, func() { cams, _ = ListCameras() })
 	if cfg.CameraName == "" {
 		for _, c := range cams {
 			if isGoPro(c.Name) {

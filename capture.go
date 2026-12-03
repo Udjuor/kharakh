@@ -130,7 +130,7 @@ func shootAndSave(cfg Config, now time.Time, kind string) (files []string, cam s
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		ch := make(chan result, 1)
-		go withCOM(COINIT_MULTITHREADED, func() {
+		go withCOM(COINIT_APARTMENTTHREADED, func() {
 			sh, c, e := TakePhotos(opts)
 			ch <- result{sh, c, e}
 		})

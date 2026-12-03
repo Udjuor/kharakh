@@ -62,8 +62,9 @@ var ErrNoCamera = errors.New("камера не найдена")
 var ErrCameraDenied = errors.New("Windows запретил доступ к камере")
 
 type Camera struct {
-	Name string
-	Link string
+	Name    string
+	Link    string
+	Backend string // "mf" — Media Foundation, "ds" — DirectShow (GoPro Webcam и др.)
 }
 
 func mfStart() { pMFStartup.Call(0x00020070, 0) }
@@ -110,24 +111,56 @@ func freeActivates(arr uintptr, n uint32) {
 	}
 }
 
-// ListCameras возвращает список камер. Вызывать внутри withCOM.
+// ListCameras возвращает все камеры: Media Foundation + DirectShow. Вызывать внутри withCOM.
 func ListCameras() ([]Camera, error) {
+	list := mfList()
+	seen := map[string]bool{}
+	for _, c := range list {
+		seen[c.Name] = true
+	}
+	for _, c := range dsList() {
+		if !seen[c.Name] {
+			list = append(list, c)
+			seen[c.Name] = true
+		}
+	}
+	return list, nil
+}
+
+func mfList() []Camera {
 	mfStart()
 	defer mfStop()
 	arr, n, err := enumActivates()
 	if err != nil {
-		return nil, err
+		return nil
 	}
 	defer freeActivates(arr, n)
 	var list []Camera
 	for i := uint32(0); i < n; i++ {
 		a := activateAt(arr, i)
 		list = append(list, Camera{
-			Name: attrString(a, &MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME),
-			Link: attrString(a, &MF_DEVSOURCE_ATTRIBUTE_VIDCAP_SYMBOLIC_LINK),
+			Name:    attrString(a, &MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME),
+			Link:    attrString(a, &MF_DEVSOURCE_ATTRIBUTE_VIDCAP_SYMBOLIC_LINK),
+			Backend: "mf",
 		})
 	}
-	return list, nil
+	return list
+}
+
+// TakePhotos выбирает камеру и снимает серию кадров. Вызывать внутри withCOM.
+func TakePhotos(o ShotOptions) ([]*image.RGBA, string, error) {
+	list, _ := ListCameras()
+	idx := pickCamera(list, o.Want, o.Fallback)
+	if idx < 0 {
+		return nil, "", ErrNoCamera
+	}
+	c := list[idx]
+	if c.Backend == "ds" {
+		shots, err := dsTakePhotos(c.Name, o)
+		return shots, c.Name, err
+	}
+	o.Want, o.Fallback = c, false
+	return mfTakePhotos(o)
 }
 
 func isGoPro(name string) bool { return strings.Contains(strings.ToLower(name), "gopro") }
@@ -162,8 +195,8 @@ type ShotOptions struct {
 	Interval time.Duration
 }
 
-// TakePhotos открывает камеру и делает серию кадров. Вызывать внутри withCOM.
-func TakePhotos(o ShotOptions) ([]*image.RGBA, string, error) {
+// mfTakePhotos снимает через Media Foundation.
+func mfTakePhotos(o ShotOptions) ([]*image.RGBA, string, error) {
 	mfStart()
 	defer mfStop()
 

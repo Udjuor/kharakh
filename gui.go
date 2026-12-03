@@ -305,7 +305,7 @@ func startInstall() {
 // ---------- страница настроек ----------
 
 func refreshCameras() {
-	withCOM(COINIT_MULTITHREADED, func() { cams, _ = ListCameras() })
+	withCOM(COINIT_APARTMENTTHREADED, func() { cams, _ = ListCameras() })
 	cb := ctlByID[idCamera]
 	sendMsg(cb, CB_RESETCONTENT, 0, 0)
 	sel := pickCamera(cams, Camera{Name: cfg.CameraName, Link: cfg.CameraLink}, true)
@@ -346,7 +346,7 @@ func buildSettingsPage(note string) {
 	y := 96
 	hStatus = label("", 24, y, 512, 20)
 	y += 26
-	checkbox("Защита включена", 24, y, 300, idEnabled, cfg.Enabled)
+	checkbox("Защита включена", 24, y, 300, idEnabled, taskExists(taskFail))
 	y += 34
 
 	label("Камера:", 24, y+5, 70, 20)
@@ -379,7 +379,7 @@ func buildSettingsPage(note string) {
 	button("Открыть", 444, y, 92, idOpen, false)
 	y += 50
 
-	label("Удалить программу: Параметры → Приложения → Харах", 24, y+5, 300, 20)
+	label("Удаление: Параметры → Приложения", 24, y+5, 300, 20)
 	button("Сохранить", 330, y, 100, idSave, true)
 	button("Закрыть", 436, y, 100, idClose, false)
 	resizeClient(pageW, y+48)
